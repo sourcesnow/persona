@@ -33,40 +33,6 @@ func knownGeneral(proto.AssistantEntry) infoUse { return infoUse{Known: true} }
 
 var standingMain = assembleFor{Role: memoryapp.RoleStanding, SpaceKnown: true}
 
-// With applicability off, entries without a triple keep the old "any" scope; on filters a known role mismatch and replaces "any" with the actual role only on triple-carrying entries.
-func TestMemoryApplicabilityAssembly(t *testing.T) {
-	who := func(role string) *proto.AssistantEntryWho {
-		return &proto.AssistantEntryWho{Mode: proto.AssistantEntryApplicabilityLimited, Executors: []string{role}}
-	}
-	entry := func(id string, w *proto.AssistantEntryWho) proto.AssistantEntry {
-		return proto.AssistantEntry{ID: proto.AssistantEntryID("memory-extension:" + id), Text: "qa " + id,
-			Scope: proto.AssistantEntryScope{Executor: "any", Personal: true}, Who: w}
-	}
-	entries := []proto.AssistantEntry{entry("qa-leader", who("leader")), entry("qa-plain", nil), entry("qa-worker", who("worker"))}
-	off := assembleEntries(entries, standingMain, knownGeneral)
-	if got := strings.Join(memoryapp.EntryIDs(off.Entries), ","); got != "memory-extension:qa-leader,memory-extension:qa-plain,memory-extension:qa-worker" {
-		t.Fatalf("off ids = %s", got)
-	}
-	if off.Entries[0].Scope.Executor != "any" {
-		t.Fatalf("off executor = %q", off.Entries[0].Scope.Executor)
-	}
-	f := standingMain
-	f.MemoryCheck, f.MemoryRole = true, "worker"
-	on := assembleEntries(entries, f, knownGeneral)
-	if got := strings.Join(memoryapp.EntryIDs(on.Entries), ","); got != "memory-extension:qa-plain,memory-extension:qa-worker" {
-		t.Fatalf("on ids = %s", got)
-	}
-	for _, e := range on.Entries {
-		want := "any"
-		if strings.HasSuffix(string(e.ID), "qa-worker") {
-			want = "worker"
-		}
-		if e.Scope.Executor != want {
-			t.Errorf("%s executor = %q, want %q", e.ID, e.Scope.Executor, want)
-		}
-	}
-}
-
 // The extension's standing budget and the ledger's 1536-byte track/personal budgets are independent.
 func TestMemoryExtensionStandingBudgetStated(t *testing.T) {
 	ext := budgetEntries(memoryExtensionIDPrefix+"qa-", 20, 500) // 10000 bytes
@@ -86,17 +52,6 @@ func TestMemoryExtensionStandingBudgetStated(t *testing.T) {
 		if got, want := entryIDList(a.Entries), budgetIDs(memoryExtensionIDPrefix+"qa-", 20-c.kept, 20); !slices.Equal(got, want) {
 			t.Errorf("stated %d: %v, want %v", c.stated, got, want)
 		}
-	}
-}
-
-func TestMemoryHandOffBudgetsApart(t *testing.T) {
-	ext := budgetEntries(memoryExtensionIDPrefix+"qa-", 3, 600)
-	ledger := budgetEntries("entry-qa-", 3, 600)
-	f := assembleFor{Role: memoryapp.RoleHandOff, Query: "qa alpha beta"}
-	a := assembleEntries(append(ext, ledger...), f, knownGeneral)
-	want := append(budgetIDs(memoryExtensionIDPrefix+"qa-", 1, 3), budgetIDs("entry-qa-", 1, 3)...)
-	if got := entryIDList(a.Entries); !slices.Equal(got, want) {
-		t.Errorf("hand-off = %v, want %v", got, want)
 	}
 }
 

@@ -63,8 +63,8 @@ func (s *Service) larkReminder(ctx context.Context, to assistantwire.SessionRef,
 		Todo: todo.ID,
 		Copy: func(ctx context.Context) (string, string, bool) {
 			if !private && todo.Origin != "" {
-				space, known = s.selfSpace(ctx, todo.Origin)
-				private = !known || s.trackPolicy(ctx, space).Redact
+				space, known = s.todoSourceSpace(ctx, todo)
+				private = !known || s.todoPolicy(ctx, todo).Redact
 			}
 			if !private {
 				return title, body, false

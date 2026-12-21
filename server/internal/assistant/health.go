@@ -98,7 +98,19 @@ func (s *Service) todoPolicy(ctx context.Context, t Todo) TrackPolicy {
 	if t.Origin == "" {
 		return TrackPolicy{}
 	}
-	return s.selfPolicy(ctx, t.Origin)
+	space, known := s.todoSourceSpace(ctx, t)
+	if _, isolated := taskConversationBinding(t); isolated && !known {
+		return strictPolicy
+	}
+	return s.trackPolicy(ctx, space)
+}
+
+// todoSourceSpace keeps an isolated task's recorded origin authoritative over incomplete live listings.
+func (s *Service) todoSourceSpace(ctx context.Context, t Todo) (string, bool) {
+	if _, isolated := taskConversationBinding(t); isolated {
+		return s.conversationSpace(ctx, t.Origin)
+	}
+	return s.selfSpace(ctx, t.Origin)
 }
 
 // ixSpace is the space interaction ix belongs to: its directory's (a directory inside a space counts,

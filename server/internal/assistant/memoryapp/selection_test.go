@@ -87,3 +87,48 @@ func TestMemoryExtensionStandingOverBudget(t *testing.T) {
 }
 
 // A stated budget holds up to 4096; none or 0 uses the owner default (4096).
+
+// With applicability off, entries without a triple keep the old "any" scope; on filters a known role mismatch and replaces "any" with the actual role only on triple-carrying entries.
+func TestMemoryApplicabilityAssembly(t *testing.T) {
+	who := func(role string) *proto.AssistantEntryWho {
+		return &proto.AssistantEntryWho{Mode: proto.AssistantEntryApplicabilityLimited, Executors: []string{role}}
+	}
+	entry := func(id string, w *proto.AssistantEntryWho) proto.AssistantEntry {
+		return proto.AssistantEntry{ID: proto.AssistantEntryID("memory-extension:" + id), Text: "qa " + id,
+			Scope: proto.AssistantEntryScope{Executor: "any", Personal: true}, Who: w}
+	}
+	entries := []proto.AssistantEntry{entry("qa-leader", who("leader")), entry("qa-plain", nil), entry("qa-worker", who("worker"))}
+	off := selectTestEntries(entries, standingMain, knownGeneral)
+	if got := strings.Join(EntryIDs(off.Entries), ","); got != "memory-extension:qa-leader,memory-extension:qa-plain,memory-extension:qa-worker" {
+		t.Fatalf("off ids = %s", got)
+	}
+	if off.Entries[0].Scope.Executor != "any" {
+		t.Fatalf("off executor = %q", off.Entries[0].Scope.Executor)
+	}
+	f := standingMain
+	f.memoryCheck, f.memoryRole = true, "worker"
+	on := selectTestEntries(entries, f, knownGeneral)
+	if got := strings.Join(EntryIDs(on.Entries), ","); got != "memory-extension:qa-plain,memory-extension:qa-worker" {
+		t.Fatalf("on ids = %s", got)
+	}
+	for _, e := range on.Entries {
+		want := "any"
+		if strings.HasSuffix(string(e.ID), "qa-worker") {
+			want = "worker"
+		}
+		if e.Scope.Executor != want {
+			t.Errorf("%s executor = %q, want %q", e.ID, e.Scope.Executor, want)
+		}
+	}
+}
+
+func TestMemoryHandOffBudgetsApart(t *testing.T) {
+	ext := budgetEntries(ExtensionEntryIDPrefix+"qa-", 3, 600)
+	ledger := budgetEntries("entry-qa-", 3, 600)
+	f := NewAssembly(Scene{}, RoleHandOff, "qa alpha beta")
+	a := selectTestEntries(append(ext, ledger...), f, knownGeneral)
+	want := append(budgetIDs(ExtensionEntryIDPrefix+"qa-", 1, 3), budgetIDs("entry-qa-", 1, 3)...)
+	if got := EntryIDs(a.Entries); !slices.Equal(got, want) {
+		t.Errorf("hand-off = %v, want %v", got, want)
+	}
+}
